@@ -320,15 +320,6 @@ architecture greco_roman of pixel_driver is
   signal cv_sync_hsrc : std_logic;
   signal cv_active_area : std_logic := '0';
 
-  -- CSYNC generation signals (based on MiSTer csync.sv algorithm)
-  signal csync_prev_hs : std_logic := '0';
-  signal csync_h_cnt : integer range 0 to 65535 := 0;
-  signal csync_line_len : integer range 0 to 65535 := 0;
-  signal csync_hs_len : integer range 0 to 65535 := 0;
-  signal csync_hs : std_logic := '0';
-  signal csync_vs : std_logic := '0';
-  signal csync_out : std_logic := '1';
-  
   -- 15kHz RGB output signals (active low csync)
   signal rgb15khz_red_int : unsigned(7 downto 0) := (others => '0');
   signal rgb15khz_green_int : unsigned(7 downto 0) := (others => '0');
@@ -1597,50 +1588,18 @@ begin
       end if;
 
       -- =========================================================================
-      -- CSYNC Generation (based on MiSTer csync.sv algorithm)
-      -- CSYNC shifts hsync left by one hsync period during vsync
-      -- =========================================================================
-      csync_prev_hs <= cv_hsync;
-      
-      -- Count horizontal pixels and measure line/hsync lengths
-      if csync_prev_hs /= cv_hsync then
-        csync_h_cnt <= 0;
-        if cv_hsync = '1' then
-          -- Rising edge of hsync
-          csync_line_len <= csync_h_cnt - csync_hs_len;
-          csync_hs <= '0';
-        else
-          -- Falling edge of hsync
-          csync_hs_len <= csync_h_cnt;
-        end if;
-      else
-        if csync_h_cnt < 65535 then
-          csync_h_cnt <= csync_h_cnt + 1;
-        end if;
-      end if;
-      
-      -- During vsync, shift hsync; otherwise pass through
-      if cv_vsync = '0' then
-        csync_hs <= cv_hsync;
-      elsif csync_h_cnt = csync_line_len then
-        csync_hs <= '1';
-      end if;
-      
-      csync_vs <= cv_vsync;
-      
-      -- Final CSYNC output (active low for VGA connector)
-      csync_out <= not (csync_vs xor csync_hs);
-      
-      -- =========================================================================
       -- 15kHz RGB Output Generation
-      -- Uses the same RGB data as composite, but outputs RGB + CSYNC
+      -- Uses the same RGB data and composite sync as composite video output
+      -- cv_sync is already the proper composite sync with PAL/NTSC timing,
+      -- serration pulses, and equalization pulses
       -- =========================================================================
       if vga_15khz_csync_mode = '1' then
         -- Output 15kHz RGB with composite sync
         rgb15khz_red_int <= cv_red;
         rgb15khz_green_int <= cv_green;
         rgb15khz_blue_int <= cv_blue;
-        rgb15khz_csync_int <= csync_out;  -- Active low CSYNC
+        -- cv_sync is active high during sync pulse, but VGA expects active low
+        rgb15khz_csync_int <= not cv_sync;
       else
         -- Default: output black with sync high (inactive)
         rgb15khz_red_int <= (others => '0');

@@ -559,6 +559,9 @@ architecture Behavioral of container is
   signal rgb15khz_blue : unsigned(7 downto 0);
   signal rgb15khz_csync : std_logic;
   signal vga_15khz_mode : std_logic := '0';
+  
+  -- DIP switch 3 controls 15kHz RGB CSYNC mode (directly from machine entity)
+  signal dipsw3_15khz : std_logic := '0';
 
   signal eth_load_enable : std_logic;
 
@@ -1312,6 +1315,7 @@ begin
 
           sw => sw,
           dipsw(4 downto 0) => (others => '0'),
+          dipsw3_out => dipsw3_15khz,
 
 --      uart_rx => '1',
           btn => (others => '1')
@@ -1358,7 +1362,10 @@ begin
     end if;
 
     -- VGA output at full pixel clock
-    if upscale_enable = '0' then
+    -- In 15kHz mode, use clock27 to match the 15kHz signal source
+    if vga_15khz_mode = '1' then
+      vdac_clk_i <= clock27;
+    elsif upscale_enable = '0' then
       vdac_clk_i <= pixelclock;
     else
       vdac_clk_i <= clock74p22;
@@ -1405,8 +1412,9 @@ begin
 
       dvi_select <= portp_drive(1);
       
-      -- @IO:GS $D61A.5 SYSCTL:VGA15KHZ Enable 15kHz RGB CSYNC output on VGA connector
-      vga_15khz_mode <= portp_drive(5);
+      -- 15kHz RGB CSYNC mode controlled by DIP switch 3 (directly from machine entity)
+      -- DIP switch ON = 15kHz mode, OFF = standard 31kHz VGA
+      vga_15khz_mode <= dipsw3_15khz;
 
       -- btncpureset is active low
       -- reset_high is active high
