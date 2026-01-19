@@ -58,6 +58,9 @@ entity pixel_driver is
     interlace_mode : in std_logic := '1';
     mono_mode : in std_logic := '0';
     
+    -- 15kHz RGB CSYNC mode for VGA output (active high enables 15kHz mode)
+    vga_15khz_csync_mode : in std_logic := '0';
+    
     -- ~1mhz clock for CPU and other parts, derived directly from the video clock
     phi_1mhz_ntsc_out : out std_logic;
     phi_1mhz_out : out std_logic;
@@ -88,6 +91,12 @@ entity pixel_driver is
     luma : out unsigned(7 downto 0) := (others => '0');
     chroma : out unsigned(7 downto 0) := (others => '0');
     composite : out unsigned(7 downto 0) := (others => '0');
+    
+    -- 15kHz RGB output with composite sync for retro CRT monitors
+    rgb15khz_red : out unsigned(7 downto 0) := (others => '0');
+    rgb15khz_green : out unsigned(7 downto 0) := (others => '0');
+    rgb15khz_blue : out unsigned(7 downto 0) := (others => '0');
+    rgb15khz_csync : out std_logic := '1';  -- Active low composite sync
     
     -- Inform VIC-IV of new rasters and new frames
     -- Signals for VIC-IV etc to know what is happening
@@ -310,6 +319,21 @@ architecture greco_roman of pixel_driver is
   signal cv_vsync_row : integer range 0 to 10 := 0;
   signal cv_sync_hsrc : std_logic;
   signal cv_active_area : std_logic := '0';
+
+  -- CSYNC generation signals (based on MiSTer csync.sv algorithm)
+  signal csync_prev_hs : std_logic := '0';
+  signal csync_h_cnt : integer range 0 to 65535 := 0;
+  signal csync_line_len : integer range 0 to 65535 := 0;
+  signal csync_hs_len : integer range 0 to 65535 := 0;
+  signal csync_hs : std_logic := '0';
+  signal csync_vs : std_logic := '0';
+  signal csync_out : std_logic := '1';
+  
+  -- 15kHz RGB output signals (active low csync)
+  signal rgb15khz_red_int : unsigned(7 downto 0) := (others => '0');
+  signal rgb15khz_green_int : unsigned(7 downto 0) := (others => '0');
+  signal rgb15khz_blue_int : unsigned(7 downto 0) := (others => '0');
+  signal rgb15khz_csync_int : std_logic := '1';
 
   signal x_zero_last : std_logic := '0';
   signal y_zero_last : std_logic := '0';
@@ -1572,8 +1596,67 @@ begin
         time_since_last_pixel <= 0;        
       end if;
 
+      -- =========================================================================
+      -- CSYNC Generation (based on MiSTer csync.sv algorithm)
+      -- CSYNC shifts hsync left by one hsync period during vsync
+      -- =========================================================================
+      csync_prev_hs <= cv_hsync;
+      
+      -- Count horizontal pixels and measure line/hsync lengths
+      if csync_prev_hs /= cv_hsync then
+        csync_h_cnt <= 0;
+        if cv_hsync = '1' then
+          -- Rising edge of hsync
+          csync_line_len <= csync_h_cnt - csync_hs_len;
+          csync_hs <= '0';
+        else
+          -- Falling edge of hsync
+          csync_hs_len <= csync_h_cnt;
+        end if;
+      else
+        if csync_h_cnt < 65535 then
+          csync_h_cnt <= csync_h_cnt + 1;
+        end if;
+      end if;
+      
+      -- During vsync, shift hsync; otherwise pass through
+      if cv_vsync = '0' then
+        csync_hs <= cv_hsync;
+      elsif csync_h_cnt = csync_line_len then
+        csync_hs <= '1';
+      end if;
+      
+      csync_vs <= cv_vsync;
+      
+      -- Final CSYNC output (active low for VGA connector)
+      csync_out <= not (csync_vs xor csync_hs);
+      
+      -- =========================================================================
+      -- 15kHz RGB Output Generation
+      -- Uses the same RGB data as composite, but outputs RGB + CSYNC
+      -- =========================================================================
+      if vga_15khz_csync_mode = '1' then
+        -- Output 15kHz RGB with composite sync
+        rgb15khz_red_int <= cv_red;
+        rgb15khz_green_int <= cv_green;
+        rgb15khz_blue_int <= cv_blue;
+        rgb15khz_csync_int <= csync_out;  -- Active low CSYNC
+      else
+        -- Default: output black with sync high (inactive)
+        rgb15khz_red_int <= (others => '0');
+        rgb15khz_green_int <= (others => '0');
+        rgb15khz_blue_int <= (others => '0');
+        rgb15khz_csync_int <= '1';
+      end if;
+
     end if;
 
   end process;
+  
+  -- Drive the 15kHz RGB output ports
+  rgb15khz_red <= rgb15khz_red_int;
+  rgb15khz_green <= rgb15khz_green_int;
+  rgb15khz_blue <= rgb15khz_blue_int;
+  rgb15khz_csync <= rgb15khz_csync_int;
 
 end greco_roman;

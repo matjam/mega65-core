@@ -204,6 +204,13 @@ videoOptions0:
 	.defPStr	"off"
 	.defPStr	"on"
 
+	.byte		$20
+	.word		$0021
+	.byte		$40
+	.defPStr	"vga connector:"
+	.defPStr	"vga"
+	.defPStr	"15khz rgb csync"
+
 	.byte		$00
 videoOptions0_end:
 	.assert		(videoOptions0_end - videoOptions0) < 256, error, "Video Options 0 too large!"
